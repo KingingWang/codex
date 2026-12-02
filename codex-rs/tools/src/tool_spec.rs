@@ -2,6 +2,7 @@ use crate::FreeformTool;
 use crate::JsonSchema;
 use crate::LoadableToolSpec;
 use crate::ResponsesApiNamespace;
+use crate::ResponsesApiNamespaceTool;
 use crate::ResponsesApiTool;
 use crate::default_namespace_description;
 use codex_protocol::DEFAULT_FUNCTION_NAMESPACE;
@@ -10,8 +11,10 @@ use codex_protocol::config_types::WebSearchFilters as ConfigWebSearchFilters;
 use codex_protocol::config_types::WebSearchUserLocation as ConfigWebSearchUserLocation;
 use codex_protocol::config_types::WebSearchUserLocationType;
 use serde::Serialize;
+use serde::ser::Error as _;
 use serde_json::Value;
 use serde_json::value::RawValue;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// When serialized as JSON, this produces a valid "Tool" in the OpenAI
@@ -95,13 +98,19 @@ pub fn create_tools_json_for_responses_lite<'a>(
     tools: impl IntoIterator<Item = &'a ToolSpec>,
 ) -> Result<Vec<Value>, serde_json::Error> {
     let mut members = Vec::new();
+    let mut member_names = Vec::new();
     let mut description = None;
     let mut functions_index = None;
     let mut tools_json = Vec::new();
 
     for tool in tools {
         match tool {
-            ToolSpec::Function(_) | ToolSpec::Freeform(_) => {
+            ToolSpec::Function(function) => {
+                member_names.push((function.name.as_str(), "function"));
+                members.push(serde_json::to_value(tool)?);
+            }
+            ToolSpec::Freeform(freeform) => {
+                member_names.push((freeform.name.as_str(), "custom"));
                 members.push(serde_json::to_value(tool)?);
             }
             ToolSpec::Namespace(namespace) if namespace.name == DEFAULT_FUNCTION_NAMESPACE => {
@@ -109,6 +118,13 @@ pub fn create_tools_json_for_responses_lite<'a>(
                     description = Some(&namespace.description);
                 }
                 for member in &namespace.tools {
+                    let (name, kind) = match member {
+                        ResponsesApiNamespaceTool::Function(tool) => {
+                            (tool.name.as_str(), "function")
+                        }
+                        ResponsesApiNamespaceTool::Custom(tool) => (tool.name.as_str(), "custom"),
+                    };
+                    member_names.push((name, kind));
                     members.push(serde_json::to_value(member)?);
                 }
             }
@@ -118,6 +134,19 @@ pub fn create_tools_json_for_responses_lite<'a>(
             }
         }
         functions_index.get_or_insert(tools_json.len());
+    }
+
+    // The default namespace is a single flat scope on the server: two tools
+    // sharing a bare name there are an invalid request every strict gateway
+    // rejects with an opaque 400. Fail locally with the colliding names so
+    // the error names the tools instead.
+    let mut seen_names: HashMap<&str, &str> = HashMap::new();
+    for (name, kind) in member_names {
+        if let Some(previous_kind) = seen_names.insert(name, kind) {
+            return Err(serde_json::Error::custom(format!(
+                "duplicate tool name `{name}` in the default `{DEFAULT_FUNCTION_NAMESPACE}` namespace ({previous_kind} + {kind}); tool names must be unique before the request is sent"
+            )));
+        }
     }
 
     if let Some(functions_index) = functions_index
@@ -143,6 +172,109 @@ pub fn create_tools_raw_json_for_responses_api(
     tools: &[ToolSpec],
 ) -> Result<Arc<RawValue>, serde_json::Error> {
     serde_json::value::to_raw_value(tools).map(Arc::from)
+}
+
+/// Reports a freeform tool that the Chat Completions wire protocol cannot carry.
+///
+/// Freeform tools are Responses-API custom tools constrained by a grammar. Callers
+/// are expected to lower them to the equivalent function form before serializing a
+/// Chat Completions request, so this is a diagnostics aid rather than an expected
+/// path: without it the tool disappears from the request silently.
+fn warn_unrepresentable_freeform_tool(name: &str, namespace: Option<&str>) {
+    match namespace {
+        Some(namespace) => tracing::warn!(
+            tool = name,
+            namespace,
+            "dropping freeform tool that the Chat Completions API cannot represent"
+        ),
+        None => tracing::warn!(
+            tool = name,
+            "dropping freeform tool that the Chat Completions API cannot represent"
+        ),
+    }
+}
+
+/// Returns JSON values that are compatible with Function Calling in the
+/// Chat Completions API:
+/// https://platform.openai.com/docs/guides/function-calling?api-mode=responses
+pub fn create_tools_json_for_chat_completions(
+    tools: &[ToolSpec],
+) -> Result<Vec<Value>, serde_json::Error> {
+    let mut tools_json = Vec::new();
+    // Chat Completions has no namespace scoping: every declaration flattens
+    // to a bare function name, so two tools sharing one name produce an
+    // invalid request the upstream rejects with an opaque 400. Detect the
+    // collision locally and report both origins instead.
+    let mut seen_names: HashMap<String, String> = HashMap::new();
+
+    for tool in tools {
+        match tool {
+            ToolSpec::Function(resp_tool) => {
+                if let Some(origin) =
+                    seen_names.insert(resp_tool.name.clone(), "a top-level function".to_string())
+                {
+                    return Err(serde_json::Error::custom(format!(
+                        "duplicate tool name `{}` for the Chat Completions API (already provided by {origin}); namespaced tools flatten to bare names and must be unique",
+                        resp_tool.name
+                    )));
+                }
+                // Convert to chat/completions format: {"type": "function", "function": {...}}
+                let func = serde_json::json!({
+                    "name": resp_tool.name,
+                    "description": resp_tool.description,
+                    "parameters": resp_tool.parameters,
+                });
+                tools_json.push(serde_json::json!({
+                    "type": "function",
+                    "function": func,
+                }));
+            }
+            ToolSpec::Namespace(ns) => {
+                // Convert namespace tools to individual function tools
+                for tool in &ns.tools {
+                    match tool {
+                        ResponsesApiNamespaceTool::Function(resp_tool) => {
+                            if let Some(origin) = seen_names
+                                .insert(resp_tool.name.clone(), format!("namespace `{}`", ns.name))
+                            {
+                                return Err(serde_json::Error::custom(format!(
+                                    "duplicate tool name `{}` for the Chat Completions API (namespace `{}` collides with {origin}); namespaced tools flatten to bare names and must be unique",
+                                    resp_tool.name, ns.name
+                                )));
+                            }
+                            let func = serde_json::json!({
+                                "name": resp_tool.name,
+                                "description": resp_tool.description,
+                                "parameters": resp_tool.parameters,
+                            });
+                            tools_json.push(serde_json::json!({
+                                "type": "function",
+                                "function": func,
+                            }));
+                        }
+                        // The Chat Completions API has no freeform (custom)
+                        // tools, so a namespaced freeform declaration has no
+                        // representation here.
+                        ResponsesApiNamespaceTool::Custom(tool) => {
+                            warn_unrepresentable_freeform_tool(&tool.name, Some(&ns.name));
+                        }
+                    }
+                }
+            }
+            // A top-level freeform tool has no Chat Completions representation.
+            // Tool registration is expected to lower it to the function form
+            // first, so reaching this arm means the tool would otherwise vanish
+            // from the request without a trace.
+            ToolSpec::Freeform(tool) => {
+                warn_unrepresentable_freeform_tool(&tool.name, /*namespace*/ None);
+            }
+            // Other tool types (web_search, image_generation, etc.) are not supported
+            // in chat/completions API - skip them
+            _ => {}
+        }
+    }
+
+    Ok(tools_json)
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
