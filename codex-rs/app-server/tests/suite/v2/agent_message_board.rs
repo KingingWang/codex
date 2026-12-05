@@ -27,7 +27,7 @@ use tokio::time::timeout;
 #[path = "../../../../message-board/tests/common/mod.rs"]
 mod board_host;
 
-#[test_case::test_case(None, "collaboration"; "default_namespace")]
+#[test_case::test_case(None, "agent_tools"; "default_namespace")]
 #[test_case::test_case(Some("agents"), "agents"; "configured_namespace")]
 #[tokio::test]
 async fn board_tools_share_multi_agent_namespace(
