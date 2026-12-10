@@ -23,7 +23,9 @@ use tokio::time::Instant;
 use tracing::warn;
 
 const LONG_RETRY_WAIT: Duration = Duration::from_secs(10);
-const INITIAL_CONNECTION_RETRY_DELAY: Duration = Duration::from_secs(5);
+// Fork: start connection retries at 1s (upstream default 5s) so transient network
+// blips recover faster; the doubling schedule and 60s cap are unchanged.
+const INITIAL_CONNECTION_RETRY_DELAY: Duration = Duration::from_secs(1);
 const MAX_CONNECTION_RETRY_DELAY: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy)]
@@ -41,7 +43,6 @@ pub(crate) fn is_terminal_sampling_outcome(error: &CodexErr) -> bool {
         CodexErrorDetails::ResponseIncomplete(_)
             | CodexErrorDetails::UsageAccountingFailed(_)
             | CodexErrorDetails::SessionBudgetExceeded
-            | CodexErrorDetails::APISpendLimitExceeded(_)
             | CodexErrorDetails::InferenceHookDenied { .. }
     )
 }

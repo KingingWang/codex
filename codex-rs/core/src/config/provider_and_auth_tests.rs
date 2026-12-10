@@ -234,6 +234,7 @@ region = "us-west-2"
 }
 
 #[tokio::test]
+#[ignore = "fork: built-in Amazon Bedrock providers are disabled for internal deployment"]
 async fn load_config_applies_amazon_bedrock_transport_overrides() {
     let config = load_base_toml(
         tempdir().expect("tempdir").abs(),

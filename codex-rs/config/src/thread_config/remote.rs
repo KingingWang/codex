@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::time::Duration;
 
+use codex_model_provider_info::FreeformToolSupport;
 use codex_model_provider_info::ModelProviderCapabilities;
 use codex_model_provider_info::ModelProviderInfo;
 use codex_model_provider_info::WireApi;
@@ -187,6 +188,7 @@ fn model_provider_from_proto(
         gateway_oauth: None,
         aws: None,
         wire_api,
+        chat_stream: false,
         query_params: provider.query_params.map(redacted_string_map),
         http_headers: provider.http_headers.map(redacted_string_map),
         env_http_headers: provider.env_http_headers.map(|map| map.values),
@@ -206,6 +208,9 @@ fn model_provider_from_proto(
         project_id: provider.project_id,
         location: provider.location,
         credential_file: provider.credential_file.map(Into::into),
+        // The remote thread-config proto has no freeform-tool capability field, so
+        // leave the decision to the wire protocol.
+        freeform_tool_support: FreeformToolSupport::Auto,
         include_internal_metadata: false,
     };
     Ok((id, info))
@@ -230,6 +235,7 @@ fn model_provider_to_proto(
         project_id,
         location,
         wire_api,
+        chat_stream: _,
         query_params,
         http_headers,
         env_http_headers,
@@ -240,6 +246,7 @@ fn model_provider_to_proto(
         requires_openai_auth,
         supports_websockets,
         supports_standalone_web_search,
+        freeform_tool_support: _,
         include_internal_metadata: _,
         credential_file,
         capabilities,
@@ -336,6 +343,9 @@ fn proto_string_map(values: HashMap<String, RedactedString>) -> proto::StringMap
 fn proto_wire_api(wire_api: WireApi) -> proto::WireApi {
     match wire_api {
         WireApi::Responses => proto::WireApi::Responses,
+        WireApi::Chat | WireApi::Anthropic | WireApi::Gemini => {
+            panic!("wire api {wire_api:?} is not supported over the thread-config proto")
+        }
     }
 }
 
@@ -499,6 +509,7 @@ mod tests {
         let expected = ModelProviderInfo {
             supports_standalone_web_search: false,
             usage_url: None,
+            freeform_tool_support: FreeformToolSupport::Auto,
             ..expected_provider()
         };
         let proto = model_provider_to_proto("local", expected.clone());
@@ -613,6 +624,7 @@ mod tests {
                 cwd: workspace_dir(),
             }),
             wire_api: WireApi::Responses,
+            chat_stream: false,
             query_params: Some(HashMap::from([(
                 "api-version".to_string(),
                 "2026-04-16".into(),
@@ -629,6 +641,7 @@ mod tests {
             requires_openai_auth: false,
             supports_websockets: true,
             supports_standalone_web_search: true,
+            freeform_tool_support: FreeformToolSupport::Auto,
             gateway_oauth: None,
             aws: None,
             capabilities: Some(ModelProviderCapabilities {
