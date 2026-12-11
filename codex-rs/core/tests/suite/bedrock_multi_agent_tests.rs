@@ -72,8 +72,8 @@ async fn bedrock_catalog_selects_v2_and_rejects_unadvertised_flex(
         assert!(
             declarations
                 .iter()
-                .any(|item| responses::namespace_child_tool(item, "collaboration", tool).is_some()),
-            "default Bedrock catalog should expose collaboration.{tool}",
+                .any(|item| responses::namespace_child_tool(item, "agent_tools", tool).is_some()),
+            "default Bedrock catalog should expose agent_tools.{tool}",
         );
     }
     let (output, _) = requests[1]

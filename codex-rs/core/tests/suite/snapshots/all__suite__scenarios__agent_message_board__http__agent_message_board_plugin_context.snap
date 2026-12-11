@@ -1,6 +1,6 @@
 ---
 source: core/tests/suite/scenarios_agent_message_board_http.rs
-expression: "context_snapshot::format_context_snapshot(\"A child posts through the HTTP MCP executable; its restarted parent discovers the same board and reads the decision.\",\n&bodies.iter().map(SnapshotEntry::body).collect::<Vec<_>>(),\n&ContextSnapshotOptions::default().rewrite_known_segments(),)"
+expression: "context_snapshot::format_context_snapshot(if mode == BoardMode::Feature\n{\n    \"The config flag starts an in-memory MCP board shared by a parent and child.\"\n} else\n{\n    \"A child posts through the HTTP MCP executable; its restarted parent discovers the same board and reads the decision.\"\n}, &bodies.iter().map(SnapshotEntry::body).collect::<Vec<_>>(),\n&ContextSnapshotOptions::default().rewrite_known_segments(),)"
 ---
 Scenario: A child posts through the HTTP MCP executable; its restarted parent discovers the same board and reads the decision.
 
@@ -56,7 +56,7 @@ Scenario: A child posts through the HTTP MCP executable; its restarted parent di
     <ENVIRONMENT_CONTEXT>
 05:message/user:
     Spawn a worker and finish your turn.
-06:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Say ready.","task_name":"worker"}
+06:function_call/agent_tools.spawn_agent:{"fork_turns":"none","message":"Say ready.","task_name":"worker"}
 07:function_call_output:{"task_name":"/root/worker"}
 08:message/assistant:
     Done.

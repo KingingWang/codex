@@ -6,12 +6,12 @@ Scenario: A parent with no configured environment delegates an API migration, qu
 
 ## Window 1
 -- request 1 (turn) --
-00:additional_tools/developer (2; hash=69bd6edf59dbb0ad):
+00:additional_tools/developer (2; hash=776c48692e03b88d):
         - namespace/functions; hash=9b075e9ca3d3fdbc
           - custom/exec
           - function/wait
           - function/list_agent_models
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/agent_tools: Tools for spawning and managing sub-agents.; hash=d7b729bcf97b8c9c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -35,30 +35,30 @@ Scenario: A parent with no configured environment delegates an API migration, qu
 06:message/user:
     Run spawn_agent for the API migration.
 -- request 2 (turn) --
-07:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Check who owns the API migration.","task_name":"worker"}
+07:function_call/agent_tools.spawn_agent:{"fork_turns":"none","message":"Check who owns the API migration.","task_name":"worker"}
 08:function_call_output:{"task_name":"/root/worker"}
 -- request 3 (turn) --
 09:message/user:
     Run send_message for the API migration.
 -- request 4 (turn) --
-10:function_call/collaboration.send_message:{"message":"Use the new API for the migration.","target":"worker"}
+10:function_call/agent_tools.send_message:{"message":"Use the new API for the migration.","target":"worker"}
 11:function_call_output:
 12:agent_message
 -- request 5 (turn) --
 13:message/user:
     Run followup_task for the API migration.
 -- request 6 (turn) --
-14:function_call/collaboration.followup_task:{"message":"Continue the migration with the queued note.","target":"worker"}
+14:function_call/agent_tools.followup_task:{"message":"Continue the migration with the queued note.","target":"worker"}
 15:function_call_output:
 
 ## Window 2 (after request 6: input diverged at item 03)
 -- request 7 (turn) --
-00:additional_tools/developer (2; hash=69bd6edf59dbb0ad):
+00:additional_tools/developer (2; hash=776c48692e03b88d):
         - namespace/functions; hash=9b075e9ca3d3fdbc
           - custom/exec
           - function/wait
           - function/list_agent_models
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/agent_tools: Tools for spawning and managing sub-agents.; hash=d7b729bcf97b8c9c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -104,12 +104,8 @@ Resumed worker mailbox:
     "author": "/root",
     "content": [
       {
-        "text": "Message Type: NEW_TASK\nTask name: /root/worker\nSender: /root\nPayload:\n",
+        "text": "Message Type: NEW_TASK\nTask name: /root/worker\nSender: /root\nPayload:\nCheck who owns the API migration.",
         "type": "input_text"
-      },
-      {
-        "encrypted_content": "Check who owns the API migration.",
-        "type": "encrypted_content"
       }
     ],
     "recipient": "/root/worker",
@@ -119,12 +115,8 @@ Resumed worker mailbox:
     "author": "/root",
     "content": [
       {
-        "text": "Message Type: MESSAGE\nTask name: /root/worker\nSender: /root\nPayload:\n",
+        "text": "Message Type: MESSAGE\nTask name: /root/worker\nSender: /root\nPayload:\nUse the new API for the migration.",
         "type": "input_text"
-      },
-      {
-        "encrypted_content": "Use the new API for the migration.",
-        "type": "encrypted_content"
       }
     ],
     "recipient": "/root/worker",
@@ -134,12 +126,8 @@ Resumed worker mailbox:
     "author": "/root",
     "content": [
       {
-        "text": "Message Type: NEW_TASK\nTask name: /root/worker\nSender: /root\nPayload:\n",
+        "text": "Message Type: NEW_TASK\nTask name: /root/worker\nSender: /root\nPayload:\nContinue the migration with the queued note.",
         "type": "input_text"
-      },
-      {
-        "encrypted_content": "Continue the migration with the queued note.",
-        "type": "encrypted_content"
       }
     ],
     "recipient": "/root/worker",

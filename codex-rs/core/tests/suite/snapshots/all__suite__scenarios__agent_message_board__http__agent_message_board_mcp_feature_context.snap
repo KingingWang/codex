@@ -54,7 +54,7 @@ Scenario: The config flag starts an in-memory MCP board shared by a parent and c
     <ENVIRONMENT_CONTEXT>
 05:message/user:
     Spawn a worker and finish your turn.
-06:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Say ready.","task_name":"worker"}
+06:function_call/agent_tools.spawn_agent:{"fork_turns":"none","message":"Say ready.","task_name":"worker"}
 07:function_call_output:{"task_name":"/root/worker"}
 08:message/assistant:
     Done.

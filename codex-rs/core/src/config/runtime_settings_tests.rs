@@ -962,7 +962,7 @@ async fn log_dir_routes_logs_without_moving_state() -> std::io::Result<()> {
 }
 
 #[tokio::test]
-async fn feedback_enabled_defaults_to_true() -> std::io::Result<()> {
+async fn feedback_enabled_defaults_to_false_for_internal_deployment() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
     let cfg = ConfigToml {
         feedback: Some(FeedbackConfigToml::default()),
@@ -971,7 +971,8 @@ async fn feedback_enabled_defaults_to_true() -> std::io::Result<()> {
 
     let config = load_base_config(codex_home.abs(), cfg).await?;
 
-    assert_eq!(config.feedback_enabled, true);
+    // DISABLED: Internal deployment - feedback telemetry defaults to disabled
+    assert_eq!(config.feedback_enabled, false);
 
     Ok(())
 }
@@ -1217,10 +1218,11 @@ model = "gpt-3.5-turbo"
 }
 
 #[tokio::test]
-async fn metrics_exporter_defaults_to_statsig_when_missing() -> std::io::Result<()> {
+async fn metrics_exporter_defaults_to_none_when_missing() -> std::io::Result<()> {
     let config = load_base_config(tempdir()?.abs(), ConfigToml::default()).await?;
 
-    assert_eq!(config.otel.metrics_exporter, OtelExporterKind::Statsig);
+    // DISABLED: Internal deployment - metrics exporter defaults to None
+    assert_eq!(config.otel.metrics_exporter, OtelExporterKind::None);
     assert!(config.otel.log_sse_deltas);
     assert!(!config.otel.agent_response_logging_enabled());
     assert!(!config.otel.guardian_assessment_logging_enabled());

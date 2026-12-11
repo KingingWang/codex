@@ -8,6 +8,7 @@ use base64::Engine;
 use chrono::DateTime;
 use chrono::Utc;
 use codex_http_client::CodexHeaderMap;
+use codex_http_client::RetryAfter;
 use codex_protocol::auth::PlanType;
 use codex_protocol::error::CodexErr;
 use codex_protocol::error::CodexErrorDetails;
@@ -282,7 +283,10 @@ fn map_api_error_details(err: ApiError) -> CodexErr {
                     let code = provider_error.and_then(|error| error.get("code")?.as_str());
                     let subreason = (code == Some("route_rate_limit_exceeded"))
                         .then_some(CodexErrorSubreason::RouteRateLimitExceeded);
-                    CodexErr::RetryLimit(RetryLimitReachedError {
+                    // Fork: a plain 429 (no usage-limit or quota body) is a transient
+                    // provider-side rate limit, so keep it retryable by the turn layer
+                    // instead of ending the turn, and prefer server retry advice.
+                    let error = CodexErr::RetryLimit(RetryLimitReachedError {
                         status,
                         request_id: response_headers
                             .and_then(|headers| {
@@ -290,7 +294,11 @@ fn map_api_error_details(err: ApiError) -> CodexErr {
                             })
                             .map(str::to_owned),
                     })
-                    .with_subreason(subreason)
+                    .with_subreason(subreason);
+                    match headers.as_ref().and_then(RetryAfter::from_headers) {
+                        Some(retry_after) => error.with_retry_after(retry_after),
+                        None => error,
+                    }
                 } else {
                     let response = UnexpectedResponseError {
                         status,
