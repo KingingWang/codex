@@ -592,6 +592,40 @@ impl ThreadHistoryBuilder {
     }
 
     fn handle_response_item(&mut self, item: &codex_protocol::models::ResponseItem) {
+        if let codex_protocol::models::ResponseItem::AgentMessage { id, content, .. } = item {
+            // Incoming inter-agent messages are persisted as `agent_message`
+            // response items. Mirror the live turn-item emission so replays
+            // show the same user-message item the receiving thread rendered
+            // when the message was delivered.
+            let text = content
+                .iter()
+                .map(|part| match part {
+                    codex_protocol::models::AgentMessageInputContent::InputText { text } => {
+                        text.as_str()
+                    }
+                    codex_protocol::models::AgentMessageInputContent::EncryptedContent {
+                        encrypted_content,
+                    } => encrypted_content.as_str(),
+                })
+                .collect::<String>();
+            if text.trim().is_empty() {
+                return;
+            }
+            let id = id
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_else(|| self.next_item_id());
+            self.push_item_in_current_turn(ThreadItemPayload::UserMessage {
+                id,
+                client_id: None,
+                content: vec![UserInput::Text {
+                    text,
+                    text_elements: Vec::new(),
+                }],
+            });
+            return;
+        }
+
         let codex_protocol::models::ResponseItem::Message {
             role, content, id, ..
         } = item

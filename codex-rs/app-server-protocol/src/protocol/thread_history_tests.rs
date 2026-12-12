@@ -3088,6 +3088,45 @@ fn ignores_plain_user_response_items_in_rollout_replay() {
 }
 
 #[test]
+fn projects_agent_message_response_items_in_rollout_replay() {
+    let items = vec![
+        RolloutItem::EventMsg(turn_started("turn-a")),
+        RolloutItem::ResponseItem(
+            codex_protocol::models::ResponseItem::AgentMessage {
+                id: Some(codex_protocol::ResponseItemId::with_suffix("amsg", "1")),
+                author: "/root".into(),
+                recipient: "/root/probe".into(),
+                content: vec![
+                    codex_protocol::models::AgentMessageInputContent::InputText {
+                        text: "Message Type: NEW_TASK\nTask name: /root/probe\nSender: /root\nPayload:\n".into(),
+                    },
+                    codex_protocol::models::AgentMessageInputContent::EncryptedContent {
+                        encrypted_content: "ZEBRA task text".into(),
+                    },
+                ],
+                internal_chat_message_metadata_passthrough: None,
+            }
+            .into(),
+        ),
+        RolloutItem::EventMsg(turn_completed("turn-a")),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+    assert_eq!(turns.len(), 1);
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::untimed(ThreadItemPayload::UserMessage {
+            id: "amsg_1".into(),
+            client_id: None,
+            content: vec![UserInput::Text {
+                text: "Message Type: NEW_TASK\nTask name: /root/probe\nSender: /root\nPayload:\nZEBRA task text".into(),
+                text_elements: Vec::new(),
+            }],
+        })]
+    );
+}
+
+#[test]
 fn changed_rollout_item_reports_new_item_snapshot() {
     let mut builder = ThreadHistoryBuilder::new();
 
