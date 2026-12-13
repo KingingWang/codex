@@ -6,13 +6,13 @@ Scenario: A worker inherits the parent prefix, then receives its own window hint
 
 ## Window 1
 -- request 1 (turn) --
-00:additional_tools/developer (2; hash=8ead19ebaf4ae58b):
+00:additional_tools/developer (2; hash=36ca87128cfc4307):
         - namespace/functions; hash=d6665294ed5c3418
           - custom/exec
           - function/wait
           - function/new_context
           - function/list_agent_models
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/agent_tools: Tools for spawning and managing sub-agents.; hash=d7b729bcf97b8c9c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -59,18 +59,18 @@ Scenario: A worker inherits the parent prefix, then receives its own window hint
 11:message/user:
     Have a worker check both results.
 -- request 3 (turn) --
-12:function_call/collaboration.spawn_agent:{"fork_turns":"all","message":"Check both inherited results.","task_name":"worker"}
+12:function_call/agent_tools.spawn_agent:{"fork_turns":"all","message":"Check both inherited results.","task_name":"worker"}
 13:function_call_output:{"task_name":"/root/worker"}
 
 ## Window 2 (after request 3: input diverged at item 13)
 -- request 4 (turn) --
-00:additional_tools/developer (2; hash=8ead19ebaf4ae58b):
+00:additional_tools/developer (2; hash=36ca87128cfc4307):
         - namespace/functions; hash=d6665294ed5c3418
           - custom/exec
           - function/wait
           - function/new_context
           - function/list_agent_models
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/agent_tools: Tools for spawning and managing sub-agents.; hash=d7b729bcf97b8c9c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -115,7 +115,7 @@ Scenario: A worker inherits the parent prefix, then receives its own window hint
     The second result is ready.
 11:message/user:
     Have a worker check both results.
-12:function_call/collaboration.spawn_agent:{"fork_turns":"all","message":"Check both inherited results.","task_name":"worker"}
+12:function_call/agent_tools.spawn_agent:{"fork_turns":"all","message":"Check both inherited results.","task_name":"worker"}
 13:function_call_output:aborted
 14:message/developer:
     You are now a newly spawned child agent. The preceding conversation is inherited parent context. Follow ...are not inherited. Report your result to your parent. [hash=0e586a5d405d39db]

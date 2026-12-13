@@ -83,7 +83,7 @@ async fn spawned_agent_uses_effective_service_tier_from_handshake_through_first_
                 ev_response_created("root-spawn"),
                 ev_function_call_with_namespace(
                     "spawn-worker",
-                    "collaboration",
+                    "agent_tools",
                     "spawn_agent",
                     &args.to_string(),
                 ),
