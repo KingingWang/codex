@@ -193,7 +193,22 @@ jobs:
         run: |
           set -euo pipefail
           smoke_dir="$(mktemp -d)"
-          trap 'rm -rf "${smoke_dir}"' EXIT
+          cleanup() {
+            local exit_status=$?
+            local attempt
+            # daemon stop 返回后，子进程仍可能短暂写入 CODEX_HOME。
+            # 清理竞态不应把已经通过的冒烟测试判为失败，同时必须保留
+            # 冒烟测试自身的非零退出状态。
+            for attempt in 1 2 3 4 5; do
+              if rm -rf "${smoke_dir}"; then
+                return "${exit_status}"
+              fi
+              sleep "${attempt}"
+            done
+            echo "Warning: failed to remove ${smoke_dir}; the ephemeral runner will clean it up." >&2
+            return "${exit_status}"
+          }
+          trap cleanup EXIT
 
           pkg_name="$(node -p "require('./npm-dist/publish/codex-linux-x64/package.json').name")"
           npm pack --silent --pack-destination "${smoke_dir}" npm-dist/publish/codex-linux-x64 >/dev/null
