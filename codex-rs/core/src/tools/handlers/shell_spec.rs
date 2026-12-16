@@ -10,7 +10,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-pub(super) enum ShellToolContext {
+pub(crate) enum ShellToolContext {
     Direct,
     CodeMode,
 }
@@ -29,7 +29,7 @@ impl ShellToolContext {
     }
 }
 
-pub(super) fn create_exec_command_tool(
+pub(crate) fn create_exec_command_tool(
     options: ExecCommandHandlerOptions,
     context: ShellToolContext,
 ) -> ToolSpec {

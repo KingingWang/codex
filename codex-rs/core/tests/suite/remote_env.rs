@@ -3191,10 +3191,10 @@ async fn deferred_executor_stays_pending_after_materialization() -> Result<()> {
 }
 
 #[test_case(false, "multi_agent_v1", None; "v1")]
-#[test_case(true, "collaboration", None; "v2")]
-#[test_case(true, "collaboration", Some(&[REMOTE_ENVIRONMENT_ID]); "remote_only")]
-#[test_case(true, "collaboration", Some(&[]); "no_environments")]
-#[test_case(true, "collaboration", Some(&[LOCAL_ENVIRONMENT_ID, REMOTE_ENVIRONMENT_ID]); "both")]
+#[test_case(true, "agent_tools", None; "v2")]
+#[test_case(true, "agent_tools", Some(&[REMOTE_ENVIRONMENT_ID]); "remote_only")]
+#[test_case(true, "agent_tools", Some(&[]); "no_environments")]
+#[test_case(true, "agent_tools", Some(&[LOCAL_ENVIRONMENT_ID, REMOTE_ENVIRONMENT_ID]); "both")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn deferred_executor_spawn_agent_inherits_ready_step_environments(
     multi_agent_v2: bool,
