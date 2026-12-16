@@ -48,7 +48,6 @@ pub(super) async fn handle_message_string_tool(
         session,
         step_context,
         call_id,
-        source,
         ..
     } = invocation;
     let turn = step_context.turn.clone();
@@ -64,7 +63,7 @@ pub(super) async fn handle_message_string_tool(
             target: AgentTarget::Id(receiver_thread_id),
             resume_config,
             input: AgentInput::Message {
-                message: agent_message_from_tool(message, &source),
+                message: AgentMessage::Plaintext(message),
                 mode,
                 source_tool_call_id: session
                     .services

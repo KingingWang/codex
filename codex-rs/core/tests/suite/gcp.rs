@@ -228,10 +228,12 @@ async fn vertex_requests_use_responses_lite_and_code_mode_only(
     assert!(description.contains("exec_command("));
     assert!(description.contains("records__status("));
     assert!(!description.contains("records__lookup("));
+    // Fork: the default multi-agent V2 tool namespace is `agent_tools`; a configured
+    // legacy `collaboration` namespace is migrated to it.
     assert!(initial_declarations.iter().any(|declaration| {
         declaration["tools"]
             .as_array()
-            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "collaboration"))
+            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "agent_tools"))
     }));
     assert!(initial_declarations.iter().all(|declaration| {
         responses::namespace_child_tool(declaration, "functions", "exec_command").is_none()

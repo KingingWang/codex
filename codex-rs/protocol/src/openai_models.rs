@@ -342,6 +342,7 @@ pub enum ConfigShellToolType {
 #[serde(rename_all = "snake_case")]
 pub enum ApplyPatchToolType {
     Freeform,
+    Function,
 }
 
 #[derive(
@@ -568,6 +569,11 @@ pub struct ModelInfo {
     /// Omit host skill paths when skills.read is available. If absent, use the runtime feature setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pathless_host_skills: Option<bool>,
+    /// Optional model provider ID. When set, switching to this model will also
+    /// switch the active provider to the one identified by this key in
+    /// `model_providers`. When absent, the current provider is retained.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// Where model metadata was obtained during local catalog resolution.
@@ -804,7 +810,8 @@ pub struct ToolMessage {
     /// Uses the harness's supported schema subset; unrecognized keywords are ignored.
     /// Missing, null, invalid or unsupported structures, or a root without `type: "object"`
     /// retains the harness parameters. Schema semantics must remain API-compatible.
-    /// Overrides must declare harness-encrypted properties so their annotations can be retained.
+    /// Multi-Agent V2 overrides must retain built-in message parameters; encryption annotations
+    /// are removed so messages can be read by other providers.
     /// Argument handling is unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<CodexCachedStr>,
@@ -1356,6 +1363,7 @@ mod tests {
             code_mode_all_tools_schema: None,
             compress_skill_paths: None,
             pathless_host_skills: None,
+            provider: None,
         }
     }
     #[test]
