@@ -4,8 +4,8 @@ name: rust-release-simple-windows
 # 风格对齐 rust-release-simple-macos.yml。
 #
 # 防内存 / 防超时的核心思路：
-#   1. v8 crate 的 build.rs 会自动从 denoland/rusty_v8 releases 下载
-#      预编译静态库（.lib），无需手动 setup（与 macOS/Linux 不同）。
+#   1. 用官方 setup-rusty-v8 下载并校验预编译静态库和绑定，主构建与
+#      canonical package 共用同一组产物，跳过 V8/Bazel 源码构建。
 #   2. 只编 --bin codex，不开 --all-features、不开 fat LTO。
 #   3. Swatinem/rust-cache 缓存 target/，二次构建只跑增量。
 #   4. 缓存恢复后清理 v8 构建产物，强制 build.rs 重新下载/解压静态库。
@@ -75,6 +75,14 @@ jobs:
       # 执行，rustup 会按 rust-toolchain.toml 选中正确的工具链，对后续 bump 免疫。
       - name: Add build target to the pinned toolchain
         run: rustup target add "${{ matrix.target }}"
+
+      # 0.178 起 canonical package 在未提供 V8 产物时会转入 Bazel 构建，
+      # 并要求 Visual Studio developer shell。显式配置预编译产物后，主构建
+      # 和包组装会复用它们，与 macOS/Linux 工作流保持一致。
+      - name: Setup rusty_v8 prebuilt artifacts
+        uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: ${{ matrix.target }}
 
       - name: Cache Cargo target
         uses: Swatinem/rust-cache@v2
