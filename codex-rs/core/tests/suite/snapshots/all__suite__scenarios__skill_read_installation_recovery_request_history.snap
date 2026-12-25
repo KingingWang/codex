@@ -6,7 +6,7 @@ Scenario: Astra loads the explicitly selected env-04 skill, reads Cloud instruct
 
 ## Window 1
 -- request 1 (request) --
-00:additional_tools/developer (3; hash=22a0621da36424a2):
+00:additional_tools/developer (3; hash=8e4e8f4de0f1c07c):
         - namespace/functions; hash=eb71596a5e9af5a3
           - custom/exec
           - function/wait
@@ -14,7 +14,7 @@ Scenario: Astra loads the explicitly selected env-04 skill, reads Cloud instruct
           - function/list_agent_models
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/agent_tools: Tools for spawning and managing sub-agents.; hash=d7b729bcf97b8c9c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents

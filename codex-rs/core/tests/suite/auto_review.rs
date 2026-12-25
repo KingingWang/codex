@@ -698,6 +698,7 @@ fn remote_model_with_auto_review_override(slug: &str, review_model: &str) -> Mod
         code_mode_all_tools_schema: None,
         compress_skill_paths: None,
         pathless_host_skills: None,
+        provider: None,
         priority: 1,
         additional_speed_tiers: Vec::new(),
         service_tiers: Vec::new(),

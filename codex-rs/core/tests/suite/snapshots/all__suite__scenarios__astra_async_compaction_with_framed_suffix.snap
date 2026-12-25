@@ -6,7 +6,7 @@ Scenario: Catalog instructions bracket the newer user message and completed tool
 
 ## Window 1
 -- request 1 (request) --
-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
+00:additional_tools/developer (3; hash=9154d442b1af7b8b):
         - namespace/functions; hash=7611e06869d676cc
           - custom/exec
           - function/wait
@@ -14,7 +14,7 @@ Scenario: Catalog instructions bracket the newer user message and completed tool
           - function/list_agent_models
         - namespace/clock: Tools for reading and waiting on time.; hash=f402e8c5e9b5e317
           - function/sleep
-        - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=0fedd908bc854590
+        - namespace/agent_tools: Tools for spawning and managing sub-agents.; hash=d7b729bcf97b8c9c
           - function/followup_task
           - function/interrupt_agent
           - function/list_agents
@@ -49,7 +49,7 @@ Scenario: Catalog instructions bracket the newer user message and completed tool
     Check who can finish the notes.
 11:message/assistant:
     I will check who is available.
-12:function_call/collaboration.list_agents:{}
+12:function_call/agent_tools.list_agents:{}
 13:function_call_output:{"agents":[{"agent_name":"/root","agent_status":"running"}]}
 14:message/developer:
     Continue from the latest message, taking the summary into account.

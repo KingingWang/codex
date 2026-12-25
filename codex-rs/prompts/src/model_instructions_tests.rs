@@ -65,6 +65,7 @@ fn test_model(model_messages: Option<ModelMessages>) -> ModelInfo {
         code_mode_all_tools_schema: None,
         compress_skill_paths: None,
         pathless_host_skills: None,
+        provider: None,
     }
 }
 

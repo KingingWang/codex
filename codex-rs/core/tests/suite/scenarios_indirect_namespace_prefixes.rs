@@ -99,10 +99,17 @@ async fn catalog_namespace_prefixes_follow_the_selected_model(
         ),
         (
             "prefixes-cleared",
-            json!({"functions": "", "collaboration": ""}),
+            json!({"functions": "", "agent_tools": ""}),
             "",
         ),
-        ("gpt-5.5", json!({}), "Reports context."),
+        (
+            "gpt-5.5",
+            json!({
+                "functions": "  Functions context.  ",
+                "agent_tools": "Agents context.",
+            }),
+            "Reports context.",
+        ),
     ] {
         builder = builder.with_model_info_override(slug, move |model| {
             model.tool_mode = Some(tool_mode);
@@ -116,10 +123,6 @@ async fn catalog_namespace_prefixes_follow_the_selected_model(
                     } else { json!({}) },
                     "indirect_description_prefixes": {
                         "namespaces": prefixes,
-                        "builtin_tool_namespaces": if slug == "gpt-5.5" {
-                            json!({"functions": "Functions context.", "collaboration": "Agents context.",
-                                "mcp__reports_one": "Built-ins only."})
-                        } else { json!({}) },
                         "mcp_servers": {"reports.one": mcp_prefix},
                     },
                 }))
@@ -130,10 +133,10 @@ async fn catalog_namespace_prefixes_follow_the_selected_model(
     let test = builder.build_with_auto_env(&server).await?;
     wait_for_mcp_server(&test.codex, "reports.one").await?;
     let script = r#"
-const descriptions = ["view_image", "collaboration__list_agents", "mcp__reports_one__echo"]
+const descriptions = ["view_image", "agent_tools__list_agents", "mcp__reports_one__echo"]
   .map(name => ALL_TOOLS.find(t => t.name === name).description);
 const report = await tools.mcp__reports_one__echo({message: "ping"});
-const agents = await tools.collaboration__list_agents({});
+const agents = await tools.agent_tools__list_agents({});
 text({descriptions, echo: report.structuredContent.echo, agent: agents.agents[0].agent_name});
 "#;
     let mock = responses::mount_sse_sequence(
@@ -256,18 +259,20 @@ text({descriptions, echo: report.structuredContent.echo, agent: agents.agents[0]
             .as_str()
             .expect("tool description")
     ));
-    expected["descriptions"][2] = json!(format!(
-        "Reports context.\n\n{}",
-        expected["descriptions"][2]
-            .as_str()
-            .expect("MCP tool description")
-    ));
+    for (index, prefix) in prefixes.iter().enumerate() {
+        expected["descriptions"][index] = json!(format!(
+            "{prefix}\n\n{}",
+            expected["descriptions"][index]
+                .as_str()
+                .expect("tool description")
+        ));
+    }
     assert_eq!(outputs[0], expected);
     if tool_mode == ToolMode::CodeModeOnly {
         insta::assert_snapshot!(
             "catalog_indirect_namespace_prefixes",
             context_snapshot::format_request_history_snapshot(
-                "Function prefixes annotate individual tools. Built-in namespace prefixes annotate headers. MCP guidance also appears in flat entries. A model switch clears both without changing dispatch.",
+                "Function prefixes annotate direct and indirect tools; namespace prefixes annotate embedded namespace docs, loaded namespaces, and flat indirect entries. A model switch clears both without changing dispatch.",
                 &requests,
                 &ContextSnapshotOptions::default()
                     .rewrite_known_segments()

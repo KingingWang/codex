@@ -67,9 +67,9 @@ pub use codex_rollout::IMAGE_DB_FILENAME as ROLLOUT_IMAGES_FILENAME;
 /// Lists referenced images that could not be included with the selected rollouts.
 pub const ROLLOUT_IMAGE_OMISSIONS_FILENAME: &str = "omitted-rollout-images.txt";
 const DEFAULT_MAX_BYTES: usize = 4 * 1024 * 1024; // 4 MiB
-const SENTRY_DSN: &str =
-    "https://ae32ed50620d7a7792c1ce5df38b3e3e@o33249.ingest.us.sentry.io/4510195390611458";
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 300);
+// DISABLED: Internal deployment - no external feedback collection
+const SENTRY_DSN: &str = "";
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 10);
 // Raw collection budgets used by the report API, not the interactive upload.
 pub const MAX_ATTACHMENT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_ATTACHMENTS_BYTES: usize = 126 * 1024 * 1024;
@@ -737,6 +737,12 @@ impl FeedbackSnapshot {
         deadline: Instant,
         on_accepted: impl FnOnce(String),
     ) -> Result<()> {
+        if dsn.is_empty() {
+            // DISABLED: Internal deployment - no external feedback collection
+            let _ = (options, http_client_factory);
+            return Ok(());
+        }
+
         use std::str::FromStr;
 
         use sentry::protocol::Envelope;

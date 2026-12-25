@@ -127,7 +127,10 @@ impl CodexThread {
         let handoffs = if include_handoffs {
             handoffs(
                 history.annotated_items(),
-                self.config().await.multi_agent_v2.tool_namespace.as_deref(),
+                self.config()
+                    .await
+                    .multi_agent_v2
+                    .effective_tool_namespace(),
             )
         } else {
             Vec::new()
