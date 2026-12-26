@@ -21,7 +21,7 @@ on:
   workflow_dispatch: {}
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -40,9 +40,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Apple Silicon: macos-15 (ARM, Xcode 16+), 原生编 aarch64
-          # 注: 不能用 macos-14 (Xcode 15.4), webrtc-sys cxx 绑定与该 SDK 不兼容
-          - runner: macos-15
+          # Apple Silicon: macos-26 标准 ARM runner，原生编 aarch64。
+          # macos-15 连续多次在 15 分钟后因 hosted ARM 容量不足被取消；
+          # macos-26 保持原生构建和新版 SDK，不使用付费 larger runner。
+          - runner: macos-26
             target: aarch64-apple-darwin
             label: aarch64
           # Intel x86_64: 使用 macOS 15 Intel runner 原生编译。
@@ -152,6 +153,8 @@ jobs:
   # ── 发布（收集所有 macOS 产物）─────────────────
   release:
     needs: build
+    # workflow_dispatch 可从任意分支发起；只有主分支构建可以发布 Release。
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
