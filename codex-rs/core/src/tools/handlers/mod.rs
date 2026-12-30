@@ -33,6 +33,7 @@ mod sleep;
 mod test_sync;
 pub(crate) mod test_sync_spec;
 mod tool_search;
+pub(crate) use tool_search::LoadedDeferredTools;
 pub(crate) mod tool_search_spec;
 pub(crate) mod unified_exec;
 mod view_image;

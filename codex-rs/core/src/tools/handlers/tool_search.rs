@@ -18,6 +18,7 @@ use bm25::Embedder;
 use bm25::EmbedderBuilder;
 use bm25::Language;
 use bm25::Scorer;
+use codex_model_provider_info::WireApi;
 use codex_prompts::ResolvedModelMessages;
 use codex_tools::CodeModeSchemaOptions;
 use codex_tools::IndirectNamespacePrefixes;
@@ -32,6 +33,7 @@ use codex_tools::ToolSpec;
 use codex_tools::coalesce_loadable_tool_specs;
 use serde::Serialize;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -43,6 +45,30 @@ use tracing::instrument;
 struct CodeModeSearchResult {
     name: String,
     description: String,
+}
+
+/// Session-scoped record of deferred tools surfaced by a client-executed
+/// `tool_search` on non-Responses protocols. Those providers do not activate
+/// tools from a search-output item, so the tool plan re-advertises these tools
+/// on subsequent requests to keep them callable.
+#[derive(Default)]
+pub(crate) struct LoadedDeferredTools {
+    names: Mutex<HashSet<ToolName>>,
+}
+
+impl LoadedDeferredTools {
+    pub(crate) fn record(&self, names: impl IntoIterator<Item = ToolName>) {
+        if let Ok(mut guard) = self.names.lock() {
+            guard.extend(names);
+        }
+    }
+
+    pub(crate) fn snapshot(&self) -> HashSet<ToolName> {
+        self.names
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
 }
 
 pub struct ToolSearchHandler {
@@ -230,13 +256,18 @@ impl ToolSearchHandler {
             payload,
             source,
             step_context,
+            session,
             ..
         } = invocation;
         let nested = matches!(source, ToolCallSource::CodeMode { .. });
+        let wire_api = step_context.turn.provider.info().wire_api;
 
         let args = match payload {
             ToolPayload::ToolSearch { arguments } => arguments,
-            ToolPayload::Function { arguments } if nested => super::parse_arguments(&arguments)?,
+            // Non-Responses protocols deliver tool_search as an ordinary function
+            // call; Code Mode delivers it as a nested function call. Both parse the
+            // same arguments.
+            ToolPayload::Function { arguments } => super::parse_arguments(&arguments)?,
             _ => {
                 return Err(FunctionCallError::Fatal(format!(
                     "{TOOL_SEARCH_TOOL_NAME} handler received unsupported payload"
@@ -287,18 +318,37 @@ impl ToolSearchHandler {
             .model_visible_specs()
             .iter()
             .any(|spec| matches!(spec, ToolSpec::ToolSearch { .. }));
+        let mut loaded_names = Vec::new();
         let mut tools = self
             .search(query, limit, |entry| {
                 // In Code Mode-only sessions, top-level search can be kept for model-only tools.
-                !model_only
+                let include = !model_only
                     || entry.tool_names().all(|name| {
                         router
                             .registered_tool(&name)
                             .is_some_and(|tool| tool.exposure == ToolExposure::DeferredModelOnly)
-                    })
+                    });
+                if include {
+                    loaded_names.extend(entry.tool_names());
+                }
+                include
             })
             .await?;
         indirect_prefixes.apply_search(&mut tools);
+
+        if wire_api != WireApi::Responses {
+            // Non-Responses providers do not activate tools from a search-output
+            // item. Record the matched tools so the next request re-advertises them,
+            // and return their schemas as an ordinary function output.
+            session
+                .services
+                .session_extension_data
+                .get_or_init(LoadedDeferredTools::default)
+                .record(loaded_names);
+            return Ok(boxed_tool_output(JsonToolOutput::new(serde_json::json!({
+                "tools": tools,
+            }))));
+        }
 
         Ok(boxed_tool_output(ToolSearchOutput { tools }))
     }

@@ -4,6 +4,7 @@ use crate::LoadableToolSpec;
 use crate::ResponsesApiNamespace;
 use crate::ResponsesApiNamespaceTool;
 use crate::ResponsesApiTool;
+use crate::TOOL_SEARCH_TOOL_NAME;
 use crate::default_namespace_description;
 use codex_protocol::DEFAULT_FUNCTION_NAMESPACE;
 use codex_protocol::config_types::WebSearchContextSize;
@@ -267,6 +268,33 @@ pub fn create_tools_json_for_chat_completions(
             // from the request without a trace.
             ToolSpec::Freeform(tool) => {
                 warn_unrepresentable_freeform_tool(&tool.name, /*namespace*/ None);
+            }
+            // tool_search is client-executed lazy tool discovery. Chat Completions
+            // has no native tool_search item, so lower it to a plain function tool.
+            // The client runs the search locally and re-advertises the matched tools
+            // on the next request, so no provider-side hosted capability is required.
+            ToolSpec::ToolSearch {
+                description,
+                parameters,
+                ..
+            } => {
+                if let Some(origin) = seen_names.insert(
+                    TOOL_SEARCH_TOOL_NAME.to_string(),
+                    "the tool_search discovery tool".to_string(),
+                ) {
+                    return Err(serde_json::Error::custom(format!(
+                        "duplicate tool name `{TOOL_SEARCH_TOOL_NAME}` for the Chat Completions API (already provided by {origin}); namespaced tools flatten to bare names and must be unique"
+                    )));
+                }
+                let func = serde_json::json!({
+                    "name": TOOL_SEARCH_TOOL_NAME,
+                    "description": description,
+                    "parameters": parameters,
+                });
+                tools_json.push(serde_json::json!({
+                    "type": "function",
+                    "function": func,
+                }));
             }
             // Other tool types (web_search, image_generation, etc.) are not supported
             // in chat/completions API - skip them

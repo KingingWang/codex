@@ -451,3 +451,41 @@ fn chat_completions_rejects_duplicate_names_across_namespaces() {
     assert!(message.contains("mcp__cua_repl"), "{message}");
     assert!(message.contains("mcp__node_repl"), "{message}");
 }
+
+#[test]
+fn chat_completions_lowers_tool_search_to_function() {
+    // tool_search is client-executed, so Chat Completions carries it as a plain
+    // function tool rather than dropping it (which would strand deferred tools).
+    let tools = create_tools_json_for_chat_completions(&[ToolSpec::ToolSearch {
+        execution: "client".to_string(),
+        description: "Search deferred tools".to_string(),
+        parameters: JsonSchema::object(
+            BTreeMap::from([(
+                "query".to_string(),
+                JsonSchema::string(Some("Search query".to_string())),
+            )]),
+            Some(vec!["query".to_string()]),
+            Some(AdditionalProperties::Boolean(false)),
+        ),
+    }])
+    .expect("lower tool_search to a function tool");
+
+    assert_eq!(
+        tools,
+        vec![json!({
+            "type": "function",
+            "function": {
+                "name": "tool_search",
+                "description": "Search deferred tools",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Search query" }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false,
+                },
+            },
+        })]
+    );
+}

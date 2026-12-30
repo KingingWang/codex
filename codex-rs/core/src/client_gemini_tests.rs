@@ -52,6 +52,48 @@ fn tool_output(call_id: &str, output: FunctionCallOutputPayload) -> ResponseItem
 }
 
 #[test]
+fn gemini_lowers_tool_search_to_function_declaration() {
+    // tool_search is client-executed; Gemini carries it as a function declaration
+    // instead of dropping it, so deferred tools remain discoverable.
+    let prompt = Prompt {
+        base_instructions: BaseInstructions {
+            text: "sys".into(),
+            provenance: None,
+        },
+        input: vec![message("user", "hi")],
+        tools: vec![ToolSpec::ToolSearch {
+            execution: "client".into(),
+            description: "Search deferred tools".into(),
+            parameters: JsonSchema::object(
+                std::collections::BTreeMap::from([(
+                    "query".to_string(),
+                    JsonSchema::string(Some("query".into())),
+                )]),
+                Some(vec!["query".to_string()]),
+                None,
+            ),
+        }]
+        .into(),
+        ..Default::default()
+    };
+    let request =
+        serde_json::to_value(build_gemini_request(&prompt, &model(), None, "/root").unwrap())
+            .unwrap();
+    let declarations = request["tools"][0]["functionDeclarations"]
+        .as_array()
+        .expect("function declarations");
+    let search = declarations
+        .iter()
+        .find(|decl| decl["name"] == "tool_search")
+        .expect("tool_search lowered to a function declaration");
+    assert_eq!(search["description"], "Search deferred tools");
+    assert_eq!(
+        search["parametersJsonSchema"]["properties"]["query"]["type"],
+        "string"
+    );
+}
+
+#[test]
 fn stable_prefix_and_canonical_tools_across_turns() {
     let mut prompt = Prompt {
         base_instructions: BaseInstructions {

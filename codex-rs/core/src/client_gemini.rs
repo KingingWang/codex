@@ -21,6 +21,7 @@ use codex_protocol::openai_models::ModelInfo;
 use codex_protocol::openai_models::ReasoningEffort;
 use codex_tools::ResponsesApiNamespaceTool;
 use codex_tools::ResponsesApiTool;
+use codex_tools::TOOL_SEARCH_TOOL_NAME;
 use codex_tools::ToolSpec;
 use codex_tools::tool_arguments_to_json_object;
 use serde_json::Value;
@@ -205,6 +206,23 @@ pub(crate) fn build_gemini_request(
                         add_tool(tool, Some(&ns.name), &mut declarations, &mut names)?;
                     }
                 }
+            }
+            // tool_search is client-executed lazy discovery; Gemini has no native
+            // tool_search tool, so lower it to a plain function declaration.
+            ToolSpec::ToolSearch {
+                description,
+                parameters,
+                ..
+            } => {
+                let tool = ResponsesApiTool {
+                    name: TOOL_SEARCH_TOOL_NAME.to_string(),
+                    description: description.clone(),
+                    strict: false,
+                    defer_loading: None,
+                    parameters: parameters.clone(),
+                    output_schema: None,
+                };
+                add_tool(&tool, None, &mut declarations, &mut names)?;
             }
             // Tool planning lowers freeform tools for all non-Responses protocols.
             _ => {}

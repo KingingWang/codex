@@ -22,6 +22,7 @@ use crate::tools::handlers::LEGACY_ENVIRONMENT_ID_DESCRIPTION;
 use crate::tools::handlers::ListAvailablePluginsToInstallHandler;
 use crate::tools::handlers::ListMcpResourceTemplatesHandler;
 use crate::tools::handlers::ListMcpResourcesHandler;
+use crate::tools::handlers::LoadedDeferredTools;
 use crate::tools::handlers::NewContextWindowHandler;
 use crate::tools::handlers::PlanHandler;
 use crate::tools::handlers::ReadMcpResourceHandler;
@@ -264,12 +265,27 @@ pub(crate) fn build_tool_router(
         &mut registry,
     );
     append_dynamic_tool_runtimes(dynamic_tools, &mut registry);
-    let hosted_specs = hosted_model_tool_specs(
+    let mut hosted_specs = hosted_model_tool_specs(
         turn_context,
         model_info,
         suppress_native,
         standalone_web_search_tool.as_slice(),
     );
+
+    // Non-Responses providers cannot activate tools from a tool_search output
+    // item, so re-advertise the deferred tools a client-executed search already
+    // surfaced. Their executable runtimes are already registered; advertising the
+    // spec here keeps them callable on this and subsequent requests.
+    if turn_context.provider.info().wire_api != WireApi::Responses
+        && tool_search_enabled(model_info, &registry)
+    {
+        let loaded = session
+            .services
+            .session_extension_data
+            .get_or_init(LoadedDeferredTools::default)
+            .snapshot();
+        hosted_specs.extend(loaded_deferred_specs(&registry, &loaded));
+    }
 
     let router = finalize_tool_router(
         turn_context,
@@ -862,6 +878,18 @@ fn enforce_strict_3p_tools(
             tool.exposure = ToolExposure::Deferred;
         }
     }
+}
+
+/// Deferred tools a client-executed `tool_search` already surfaced on a
+/// non-Responses protocol. Their runtimes stay registered; re-advertising the
+/// specs keeps them callable, since those providers do not activate tools from
+/// the search output item.
+fn loaded_deferred_specs(registry: &ToolRegistry, loaded: &HashSet<ToolName>) -> Vec<ToolSpec> {
+    registry
+        .entries()
+        .filter(|tool| tool.exposure.is_deferred() && loaded.contains(&tool.runtime.tool_name()))
+        .map(|tool| Arc::unwrap_or_clone(tool.spec()))
+        .collect()
 }
 
 #[instrument(level = "trace", skip_all)]

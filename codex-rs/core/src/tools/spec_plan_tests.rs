@@ -2741,6 +2741,26 @@ async fn deferred_extension_tools_are_discoverable_with_tool_search() {
     assert_eq!(plan.exposure("extension_echo"), ToolExposure::Deferred);
 }
 
+#[test]
+fn loaded_deferred_specs_readvertises_searched_tools() {
+    use crate::tools::registry::ToolRegistry;
+    use std::collections::HashSet;
+
+    let mut registry = ToolRegistry::default();
+    let tool = mcp_runtime("srv", "mcp__srv", "lookup", ToolExposure::Deferred);
+    let name = tool.runtime.tool_name();
+    registry.register_external_with_exposure(tool.runtime, tool.exposure);
+    let expected = Arc::unwrap_or_clone(registry.registered_tool(&name).unwrap().spec());
+
+    // Nothing surfaced yet: the deferred tool stays out of the advertised list.
+    assert!(super::loaded_deferred_specs(&registry, &HashSet::new()).is_empty());
+
+    // Once a client-executed search surfaces it, its spec is re-advertised so the
+    // model can call it on a non-Responses protocol.
+    let specs = super::loaded_deferred_specs(&registry, &HashSet::from([name]));
+    assert_eq!(specs, vec![expected]);
+}
+
 #[tokio::test]
 async fn tool_search_cache_rebuilds_when_deferred_sources_change() {
     let cache = ToolSearchHandlerCache::default();
