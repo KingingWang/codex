@@ -54,6 +54,11 @@ impl CodeModeExecuteHandler {
     ) -> Result<CodeModeToolOutput, FunctionCallError> {
         let args =
             codex_code_mode::parse_exec_source(&code).map_err(FunctionCallError::RespondToModel)?;
+        // Reverse fallback: a weak model may answer exec with a structured helper
+        // payload (shell object or apply_patch envelope) instead of JavaScript.
+        // Compile only unambiguous shapes; genuine JavaScript passes through.
+        let source = super::helper_compat::compile_helper_source(&args.code)
+            .unwrap_or_else(|| args.code.clone());
         let exec = ExecContext {
             session,
             turn: Arc::clone(&step_context.turn),
@@ -87,7 +92,7 @@ impl CodeModeExecuteHandler {
                 codex_code_mode::ExecuteRequest {
                     tool_call_id: call_id.clone(),
                     enabled_tools,
-                    source: args.code.clone(),
+                    source,
                     yield_time_ms: args.yield_time_ms,
                     max_output_tokens: args.max_output_tokens,
                 },
