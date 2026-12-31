@@ -235,7 +235,9 @@ pub use thread_manager::passthrough_image_store;
 pub use thread_store_builder::ThreadStoreBuilder;
 pub use tools::MULTI_AGENT_V2_NAMESPACE_DESCRIPTION;
 pub use tools::handlers::WaitForEnvironmentToolConfig;
+pub use web_search::WEB_SEARCH_SIDECAR_TOOL_NAME;
 pub use web_search::web_search_action_detail;
+pub use web_search::web_search_sidecar_available;
 pub use windows_sandbox_read_grants::grant_read_root_non_elevated;
 #[deprecated(note = "use ThreadManager")]
 pub type ConversationManager = ThreadManager;

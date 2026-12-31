@@ -1,3 +1,4 @@
+use crate::WEB_SEARCH_SIDECAR_TOOL_NAME;
 use crate::agent::exceeds_thread_spawn_depth_limit;
 use crate::agent::next_thread_spawn_depth;
 use crate::environment_selection::TurnEnvironmentSnapshot;
@@ -5,6 +6,7 @@ use crate::image_preparation::unified_image_budget_enabled;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::tools::code_mode::code_mode_schema_options;
+use crate::tools::code_mode::execute_spec::create_code_mode_function_tool;
 use crate::tools::code_mode::execute_spec::create_code_mode_tool;
 use crate::tools::effective_tool_mode;
 use crate::tools::handlers::ApplyPatchHandler;
@@ -257,7 +259,7 @@ pub(crate) fn build_tool_router(
         &mut registry,
     );
     let suppress_native = suppress_native_search(turn_context, apps_enabled);
-    let standalone_web_search_tool = append_extension_tool_executors(
+    let registered_search_tools = append_extension_tool_executors(
         turn_context,
         model_info,
         suppress_native,
@@ -269,7 +271,7 @@ pub(crate) fn build_tool_router(
         turn_context,
         model_info,
         suppress_native,
-        standalone_web_search_tool.as_slice(),
+        &registered_search_tools,
     );
 
     // Non-Responses providers cannot activate tools from a tool_search output
@@ -506,7 +508,7 @@ pub(crate) fn append_source_tools(
         registry.register_external_with_exposure(tool.runtime, tool.exposure);
     }
     let suppress_native = suppress_native_search(turn_context, turn_context.apps_enabled());
-    let standalone_web_search_tool = append_extension_tool_executors(
+    let registered_search_tools = append_extension_tool_executors(
         turn_context,
         model_info,
         suppress_native,
@@ -518,7 +520,7 @@ pub(crate) fn append_source_tools(
         turn_context,
         model_info,
         suppress_native,
-        standalone_web_search_tool.as_slice(),
+        &registered_search_tools,
     )
 }
 
@@ -990,7 +992,7 @@ fn hosted_model_tool_specs(
     turn_context: &TurnContext,
     model_info: &ModelInfo,
     suppress_native: bool,
-    registered_extension_tool_names: &[ToolName],
+    registered_search_tools: &[ToolName],
 ) -> Vec<ToolSpec> {
     // Responses Lite accepts schemas for client-executed tools, not hosted Responses tools.
     if model_info.use_responses_lite {
@@ -998,12 +1000,14 @@ fn hosted_model_tool_specs(
     }
 
     let mut specs = Vec::new();
-    let standalone_web_search_available = standalone_web_search_enabled(turn_context, model_info)
-        && registered_extension_tool_names.contains(&ToolName::namespaced("web", "run"));
-    // `Some(Cached/Live/Disabled)` are the options for mode when standalone search is unavailable
-    // and the provider supports hosted search. `None` prevents emitting a hosted search tool.
+    // A client-executed search tool (the namespaced `web.run` or the flat
+    // sidecar `web_search`) replaces the hosted tool. Do not also advertise a
+    // hosted search the wire protocol may not be able to carry.
+    let client_search_registered = !registered_search_tools.is_empty();
+    // `Some(Cached/Live/Disabled)` are the options for mode when no client search tool is
+    // registered and the provider supports hosted search. `None` prevents emitting a hosted search tool.
     let web_search_mode = (!suppress_native
-        && !standalone_web_search_available
+        && !client_search_registered
         && turn_context.provider.capabilities().web_search)
         .then_some(turn_context.config.web_search_mode.value());
     let web_search_config = web_search_mode
@@ -1388,11 +1392,21 @@ fn register_code_mode_executors(
             model_messages.code_mode(),
         );
     let exec_definitions = incremental_exec_enabled.then(|| Arc::new(exec_definitions));
-    let execute_handler = CodeModeExecuteHandler::new(
-        create_code_mode_tool(exec_description),
-        code_mode_nested_tool_specs,
-        catalog_format,
-    );
+    // Lower the freeform `exec` declaration on wire protocols that cannot carry
+    // custom tools (Chat Completions, Anthropic, Gemini, and Responses gateways
+    // that reject them). Registering the freeform form there would let it be
+    // dropped silently during serialization, leaving a `code_mode` /
+    // `code_mode_only` model without its only tool entry point.
+    let provider = turn_context.provider.info();
+    let carries_freeform = provider.wire_api == WireApi::Responses
+        && provider.freeform_tool_support != FreeformToolSupport::Unsupported;
+    let exec_spec = if carries_freeform {
+        create_code_mode_tool(exec_description)
+    } else {
+        create_code_mode_function_tool(exec_description)
+    };
+    let execute_handler =
+        CodeModeExecuteHandler::new(exec_spec, code_mode_nested_tool_specs, catalog_format);
 
     registry.prepend_trusted(Arc::new(CodeModeWaitHandler::new(
         model_messages.code_mode_wait_description_override(),
@@ -2198,16 +2212,23 @@ fn append_extension_tool_executors(
     suppress_native: bool,
     executors: impl IntoIterator<Item = Arc<dyn ToolExecutor>>,
     registry: &mut ToolRegistry,
-) -> Option<ToolName> {
+) -> Vec<ToolName> {
     let standalone_web_search_enabled =
         !suppress_native && standalone_web_search_enabled(turn_context, model_info);
     let web_search_mode_on = turn_context.config.web_search_mode.value() != WebSearchMode::Disabled;
-    let mut standalone_web_search_tool = None;
+    let mut search_tools = Vec::new();
 
     for executor in executors {
         let tool_name = executor.tool_name();
         let is_standalone_web_search = tool_name == ToolName::namespaced("web", "run");
         if is_standalone_web_search && (!standalone_web_search_enabled || !web_search_mode_on) {
+            continue;
+        }
+        // The flat sidecar search tool carries its own provider-decoupled
+        // backend, so it does not need the Responses namespace dialect or the
+        // routed provider's hosted-search capability.
+        let is_sidecar_web_search = tool_name == ToolName::plain(WEB_SEARCH_SIDECAR_TOOL_NAME);
+        if is_sidecar_web_search && (suppress_native || !web_search_mode_on) {
             continue;
         }
         if tool_name == ToolName::namespaced(ImageGenerationSettings::NAMESPACE, IMAGEGEN_TOOL_NAME)
@@ -2216,12 +2237,14 @@ fn append_extension_tool_executors(
             continue;
         }
         let runtime = Arc::new(ExtensionToolAdapter::new(executor));
-        if registry.register_external(runtime) && is_standalone_web_search {
-            standalone_web_search_tool = Some(tool_name);
+        if registry.register_external(runtime)
+            && (is_standalone_web_search || is_sidecar_web_search)
+        {
+            search_tools.push(tool_name);
         }
     }
 
-    standalone_web_search_tool
+    search_tools
 }
 
 fn compare_code_mode_tools(

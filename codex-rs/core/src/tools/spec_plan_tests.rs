@@ -395,6 +395,42 @@ impl ToolExecutor for DeferredExtensionTool {
     }
 }
 
+/// Stands in for the web-search extension's flat sidecar tool, which the
+/// extension only offers when a provider-decoupled search backend is available.
+struct FlatSearchExtensionTool;
+
+impl ToolExecutor for FlatSearchExtensionTool {
+    fn tool_name(&self) -> ToolName {
+        ToolName::plain(crate::WEB_SEARCH_SIDECAR_TOOL_NAME)
+    }
+
+    fn spec(&self) -> ToolSpec {
+        ToolSpec::Function(ResponsesApiTool {
+            name: crate::WEB_SEARCH_SIDECAR_TOOL_NAME.to_string(),
+            description: "Search the web.".to_string(),
+            strict: false,
+            defer_loading: None,
+            parameters: codex_tools::JsonSchema::object(
+                BTreeMap::from([(
+                    "query".to_string(),
+                    codex_tools::JsonSchema::string(/*description*/ None),
+                )]),
+                Some(vec!["query".to_string()]),
+                Some(false.into()),
+            ),
+            output_schema: None,
+        })
+    }
+
+    fn exposure(&self) -> ToolExposure {
+        ToolExposure::Direct
+    }
+
+    fn handle<'a>(&'a self, _call: ExtensionToolCall<'a>) -> codex_tools::ToolExecutorFuture<'a> {
+        Box::pin(async { panic!("spec planning should not execute extension tools") })
+    }
+}
+
 fn duplicate_default_environment(turn: &mut TurnContext) {
     let mut second_environment = turn
         .initial_environments
@@ -620,6 +656,146 @@ async fn explicit_freeform_request_is_still_lowered_when_the_wire_cannot_carry_i
     assert!(matches!(
         plan.visible_spec("apply_patch"),
         ToolSpec::Function(_)
+    ));
+}
+
+/// Code Mode's `exec` is a freeform custom tool on the Responses API. Wires
+/// without freeform support must receive the lowered function form so a
+/// `code_mode` model keeps its tool entry point instead of losing it silently.
+#[tokio::test]
+async fn exec_freeform_is_lowered_on_a_chat_provider() {
+    let plan = probe(|turn| {
+        set_feature(turn, Feature::CodeMode, /*enabled*/ true);
+        update_provider(turn, |provider| provider.wire_api = WireApi::Chat);
+    })
+    .await;
+
+    plan.assert_visible_contains(&["exec", "wait"]);
+    let ToolSpec::Function(tool) = plan.visible_spec("exec") else {
+        panic!("exec should be lowered to a function tool on chat");
+    };
+    assert_eq!(tool.name, "exec");
+    assert!(has_parameter(plan.visible_spec("exec"), "input"));
+}
+
+#[tokio::test]
+async fn exec_freeform_is_lowered_on_an_anthropic_provider() {
+    let plan = probe(|turn| {
+        set_feature(turn, Feature::CodeMode, /*enabled*/ true);
+        update_provider(turn, |provider| provider.wire_api = WireApi::Anthropic);
+    })
+    .await;
+
+    plan.assert_visible_contains(&["exec"]);
+    assert!(matches!(plan.visible_spec("exec"), ToolSpec::Function(_)));
+}
+
+#[tokio::test]
+async fn exec_freeform_is_lowered_on_a_gemini_provider() {
+    let plan = probe(|turn| {
+        set_feature(turn, Feature::CodeMode, /*enabled*/ true);
+        update_provider(turn, |provider| provider.wire_api = WireApi::Gemini);
+    })
+    .await;
+
+    plan.assert_visible_contains(&["exec"]);
+    assert!(matches!(plan.visible_spec("exec"), ToolSpec::Function(_)));
+}
+
+#[tokio::test]
+async fn exec_freeform_is_lowered_when_the_provider_rejects_custom_tools() {
+    let plan = probe(|turn| {
+        set_feature(turn, Feature::CodeMode, /*enabled*/ true);
+        update_provider(turn, |provider| {
+            provider.wire_api = WireApi::Responses;
+            provider.freeform_tool_support = FreeformToolSupport::Unsupported;
+        });
+    })
+    .await;
+
+    plan.assert_visible_contains(&["exec"]);
+    assert!(matches!(plan.visible_spec("exec"), ToolSpec::Function(_)));
+}
+
+#[tokio::test]
+async fn exec_stays_freeform_on_a_responses_provider() {
+    let plan = probe(|turn| {
+        set_feature(turn, Feature::CodeMode, /*enabled*/ true);
+        update_provider(turn, |provider| provider.wire_api = WireApi::Responses);
+    })
+    .await;
+
+    plan.assert_visible_contains(&["exec"]);
+    assert!(matches!(plan.visible_spec("exec"), ToolSpec::Freeform(_)));
+}
+
+/// `code_mode_only` hides every nested tool from the direct list, so losing
+/// `exec` on a non-Responses wire would leave the model with no tools at all.
+#[tokio::test]
+async fn code_mode_only_keeps_exec_on_a_chat_provider() {
+    let plan = probe(|turn| {
+        set_features(turn, &[Feature::CodeMode, Feature::CodeModeOnly]);
+        update_provider(turn, |provider| provider.wire_api = WireApi::Chat);
+    })
+    .await;
+
+    plan.assert_visible_contains(&["exec", "wait"]);
+    assert!(matches!(plan.visible_spec("exec"), ToolSpec::Function(_)));
+}
+
+/// When the extension offers the flat sidecar search tool, it replaces the
+/// hosted Responses `web_search` (which a Chat wire cannot carry) instead of
+/// being advertised alongside it.
+#[tokio::test]
+async fn sidecar_search_tool_replaces_hosted_search() {
+    let plan = probe_with(
+        |turn| {
+            update_provider(turn, |provider| {
+                provider.name = "third-party".to_string();
+                provider.wire_api = WireApi::Chat;
+                provider.supports_standalone_web_search = false;
+            });
+            set_web_search_mode(turn, WebSearchMode::Live);
+            update_turn_settings_for_test(turn, |settings| {
+                Arc::make_mut(&mut settings.model_info).use_responses_lite = false;
+            });
+        },
+        ToolPlanInputs {
+            extension_tool_executors: vec![Arc::new(FlatSearchExtensionTool)],
+            ..Default::default()
+        },
+    )
+    .await;
+
+    plan.assert_visible_contains(&["web_search"]);
+    assert!(matches!(
+        plan.visible_spec("web_search"),
+        ToolSpec::Function(_)
+    ));
+}
+
+/// Without a client-executed search tool the hosted spec is still emitted; the
+/// wire serializer is responsible for dropping it on protocols that cannot
+/// carry it.
+#[tokio::test]
+async fn hosted_search_still_emitted_without_a_client_search_tool() {
+    let plan = probe(|turn| {
+        update_provider(turn, |provider| {
+            provider.name = "third-party".to_string();
+            provider.wire_api = WireApi::Chat;
+            provider.supports_standalone_web_search = false;
+        });
+        set_web_search_mode(turn, WebSearchMode::Live);
+        update_turn_settings_for_test(turn, |settings| {
+            Arc::make_mut(&mut settings.model_info).use_responses_lite = false;
+        });
+    })
+    .await;
+
+    plan.assert_visible_contains(&["web_search"]);
+    assert!(matches!(
+        plan.visible_spec("web_search"),
+        ToolSpec::WebSearch { .. }
     ));
 }
 

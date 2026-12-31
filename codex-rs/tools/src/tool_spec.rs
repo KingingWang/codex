@@ -296,7 +296,16 @@ pub fn create_tools_json_for_chat_completions(
                     "function": func,
                 }));
             }
-            // Other tool types (web_search, image_generation, etc.) are not supported
+            // Hosted web search is a Responses-API tool with no Chat Completions
+            // representation. Surface the drop so a missing search tool is
+            // diagnosable instead of vanishing without a trace.
+            ToolSpec::WebSearch { .. } => {
+                tracing::warn!(
+                    tool = "web_search",
+                    "dropping hosted web_search tool that the Chat Completions API cannot represent"
+                );
+            }
+            // Other hosted tool types (image_generation, etc.) are not supported
             // in chat/completions API - skip them
             _ => {}
         }

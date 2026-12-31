@@ -2,6 +2,7 @@ use crate::function_tool::FunctionCallError;
 use crate::tools::context::ToolInvocation;
 use crate::tools::context::ToolPayload;
 use crate::tools::context::boxed_tool_output;
+use crate::tools::handlers::parse_arguments;
 use crate::tools::registry::CoreToolRuntime;
 use crate::tools::registry::ToolExecutor;
 use codex_prompts::ResolvedModelMessages;
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use super::ExecContext;
 use super::PUBLIC_TOOL_NAME;
 use super::code_mode_schema_options;
+use super::execute_spec::ExecToolArgs;
 use super::handle_runtime_response;
 use super::is_exec_tool_name;
 use super::output::CodeModeToolOutput;
@@ -218,21 +220,30 @@ impl CodeModeExecuteHandler {
             PUBLIC_TOOL_NAME,
             handler_span,
         );
-        let result = match payload {
-            ToolPayload::Custom { input } if is_exec_tool_name(&tool_name) => self
+        // `exec` arrives as raw custom input on the Responses API and as a JSON
+        // function call (`{"input": "<source>"}`) on wires without freeform tools.
+        let code = match payload {
+            ToolPayload::Custom { input } if is_exec_tool_name(&tool_name) => Ok(input),
+            ToolPayload::Function { arguments } if is_exec_tool_name(&tool_name) => {
+                parse_arguments::<ExecToolArgs>(&arguments).map(|args| args.input)
+            }
+            _ => Err(FunctionCallError::RespondToModel(format!(
+                "{PUBLIC_TOOL_NAME} expects raw JavaScript source text"
+            ))),
+        };
+        let result = match code {
+            Ok(code) => self
                 .execute(
                     session,
                     step_context,
                     call_id.into(),
                     originating_call,
-                    input,
+                    code,
                     &mut telemetry,
                 )
                 .await
                 .map(boxed_tool_output),
-            _ => Err(FunctionCallError::RespondToModel(format!(
-                "{PUBLIC_TOOL_NAME} expects raw JavaScript source text"
-            ))),
+            Err(err) => Err(err),
         };
         telemetry.finish(
             result
@@ -245,6 +256,9 @@ impl CodeModeExecuteHandler {
 
 impl CoreToolRuntime for CodeModeExecuteHandler {
     fn matches_kind(&self, payload: &ToolPayload) -> bool {
-        matches!(payload, ToolPayload::Custom { .. })
+        matches!(
+            payload,
+            ToolPayload::Custom { .. } | ToolPayload::Function { .. }
+        )
     }
 }

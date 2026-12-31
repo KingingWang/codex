@@ -38,6 +38,7 @@ use serde_json::json;
 
 use crate::description::web_run_description;
 use crate::schema::LITERATURE_SEARCH_QUERY;
+use crate::tool::SearchToolShape;
 use crate::tool::WebSearchTool;
 
 #[derive(Clone)]
@@ -143,7 +144,12 @@ impl ToolContributor for WebSearchExtension {
         ) else {
             return Vec::new();
         };
-        if !config.provider_supports_search || *mode == WebSearchMode::Disabled {
+        if *mode == WebSearchMode::Disabled {
+            return Vec::new();
+        }
+        let sidecar_available =
+            codex_core::web_search_sidecar_available(&config.provider, Some(&self.auth_manager));
+        if !config.provider_supports_search && !sidecar_available {
             return Vec::new();
         }
         let auth = thread_store
@@ -163,10 +169,22 @@ impl ToolContributor for WebSearchExtension {
                 .iter()
                 .any(|tool| tool == LITERATURE_SEARCH_QUERY)
         });
+        // When the routed provider cannot run search itself, run the search
+        // through a provider-decoupled OpenAI sidecar using the user's OpenAI
+        // credentials, and declare a flat function tool that dispatches on any
+        // wire protocol (the namespaced `web.run` form needs Responses).
+        let (shape, search_provider) = if config.provider_supports_search {
+            (SearchToolShape::NamespacedWebRun, config.provider.clone())
+        } else {
+            (
+                SearchToolShape::FlatWebSearch,
+                ModelProviderInfo::create_openai_provider(None),
+            )
+        };
         vec![Arc::new(WebSearchTool {
             session_id: session_store.level_id().to_string(),
             http_client_factory: config.http_client_factory.clone(),
-            provider: auth.model_provider(config.provider.clone()),
+            provider: auth.model_provider(search_provider),
             workspace_routing,
             settings: SearchSettings {
                 external_web_access: Some(external_web_access_for_mode(*mode)),
@@ -177,6 +195,7 @@ impl ToolContributor for WebSearchExtension {
             originator: thread_store
                 .get::<ThreadOriginator>()
                 .map(|originator| originator.0.clone()),
+            shape,
         })]
     }
 }
@@ -389,5 +408,81 @@ mod tests {
             tool_names,
             vec![(ToolName::namespaced(WEB_NAMESPACE, RUN_TOOL_NAME), true)]
         );
+    }
+
+    fn third_party_chat_provider() -> ModelProviderInfo {
+        let mut provider = ModelProviderInfo::create_openai_provider(/*base_url*/ None);
+        provider.name = "third-party".to_string();
+        provider.wire_api = codex_model_provider_info::WireApi::Chat;
+        provider.supports_standalone_web_search = false;
+        provider
+    }
+
+    fn sidecar_test_stores(mode: WebSearchMode) -> (ExtensionData, ExtensionData, ExtensionData) {
+        let session_store = ExtensionData::new("session");
+        let thread_store = ExtensionData::new("11111111-1111-4111-8111-111111111111");
+        let step_store = ExtensionData::new("step");
+        thread_store.insert(WorkspaceRoutingContext::new(
+            "https://chatgpt.com/backend-api".to_string(),
+        ));
+        step_store.insert(mode);
+        thread_store.insert(WebSearchExtensionConfig {
+            provider_supports_search: false,
+            http_client_factory: HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
+            provider: third_party_chat_provider(),
+            settings: Default::default(),
+        });
+        (session_store, thread_store, step_store)
+    }
+
+    #[test]
+    fn installed_extension_contributes_flat_sidecar_search_for_third_party_provider() {
+        let mut builder = ExtensionRegistryBuilder::<Config>::new();
+        install(
+            &mut builder,
+            AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        );
+        let registry = builder.build();
+        let (session_store, thread_store, step_store) = sidecar_test_stores(WebSearchMode::Live);
+
+        let tools = registry
+            .tool_contributors()
+            .iter()
+            .flat_map(|contributor| {
+                contributor.tools_for_step(&session_store, &thread_store, &step_store)
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(tools.len(), 1);
+        assert_eq!(
+            tools[0].tool_name(),
+            ToolName::plain(codex_core::WEB_SEARCH_SIDECAR_TOOL_NAME)
+        );
+        assert!(matches!(
+            tools[0].spec(),
+            codex_extension_api::ToolSpec::Function(_)
+        ));
+    }
+
+    #[test]
+    fn sidecar_search_is_not_contributed_when_search_disabled() {
+        let mut builder = ExtensionRegistryBuilder::<Config>::new();
+        install(
+            &mut builder,
+            AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        );
+        let registry = builder.build();
+        let (session_store, thread_store, step_store) =
+            sidecar_test_stores(WebSearchMode::Disabled);
+
+        let tools = registry
+            .tool_contributors()
+            .iter()
+            .flat_map(|contributor| {
+                contributor.tools_for_step(&session_store, &thread_store, &step_store)
+            })
+            .collect::<Vec<_>>();
+
+        assert!(tools.is_empty());
     }
 }

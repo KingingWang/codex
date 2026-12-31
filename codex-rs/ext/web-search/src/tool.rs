@@ -50,6 +50,15 @@ pub(crate) const RUN_TOOL_NAME: &str = "run";
 const RESULTS_PAYLOAD_BYTES_METRIC: &str = "codex.web_search.results.payload_bytes";
 const MAX_SEARCH_ERROR_BYTES: usize = 1024;
 
+/// How the search tool is declared on the wire.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SearchToolShape {
+    /// Namespaced `web.run`, used on the Responses namespace dialect.
+    NamespacedWebRun,
+    /// Flat `web_search` function tool for protocols without namespace support.
+    FlatWebSearch,
+}
+
 pub(crate) struct WebSearchTool {
     pub(crate) session_id: String,
     pub(crate) http_client_factory: HttpClientFactory,
@@ -59,11 +68,17 @@ pub(crate) struct WebSearchTool {
     pub(crate) description: &'static str,
     pub(crate) supports_literature_search: bool,
     pub(crate) originator: Option<String>,
+    pub(crate) shape: SearchToolShape,
 }
 
 impl ToolExecutor for WebSearchTool {
     fn tool_name(&self) -> ToolName {
-        ToolName::namespaced(WEB_NAMESPACE, RUN_TOOL_NAME)
+        match self.shape {
+            SearchToolShape::NamespacedWebRun => ToolName::namespaced(WEB_NAMESPACE, RUN_TOOL_NAME),
+            SearchToolShape::FlatWebSearch => {
+                ToolName::plain(codex_core::WEB_SEARCH_SIDECAR_TOOL_NAME)
+            }
+        }
     }
 
     fn spec(&self) -> ToolSpec {
@@ -74,18 +89,27 @@ impl ToolExecutor for WebSearchTool {
             Err(err) => panic!("search command schema should parse: {err}"),
         };
 
-        ToolSpec::Namespace(ResponsesApiNamespace {
-            name: WEB_NAMESPACE.to_string(),
-            description: default_namespace_description(WEB_NAMESPACE),
-            tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
-                name: RUN_TOOL_NAME.to_string(),
-                description: self.description.to_string(),
-                strict: false,
-                parameters,
-                output_schema: None,
-                defer_loading: None,
-            })],
-        })
+        let function = ResponsesApiTool {
+            name: match self.shape {
+                SearchToolShape::NamespacedWebRun => RUN_TOOL_NAME.to_string(),
+                SearchToolShape::FlatWebSearch => {
+                    codex_core::WEB_SEARCH_SIDECAR_TOOL_NAME.to_string()
+                }
+            },
+            description: self.description.to_string(),
+            strict: false,
+            parameters,
+            output_schema: None,
+            defer_loading: None,
+        };
+        match self.shape {
+            SearchToolShape::NamespacedWebRun => ToolSpec::Namespace(ResponsesApiNamespace {
+                name: WEB_NAMESPACE.to_string(),
+                description: default_namespace_description(WEB_NAMESPACE),
+                tools: vec![ResponsesApiNamespaceTool::Function(function)],
+            }),
+            SearchToolShape::FlatWebSearch => ToolSpec::Function(function),
+        }
     }
 
     fn exposure(&self) -> ToolExposure {
