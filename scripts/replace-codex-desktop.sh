@@ -22,7 +22,8 @@
 #        共享同一 tag 发布，因此 releases/latest/download/... 是固定 URL）；
 #      下载结果按 release tag 缓存在 ~/.codex/fork-desktop/releases/ 下：
 #      桌面端自动更新后重跑本脚本时，若缓存里已有同一 tag 的二进制，
-#      校验通过就直接复用，不再重新下载；
+#      校验通过就直接复用，不再重新下载；每次安装验证成功后清理旧版本，
+#      缓存中始终最多保留当前这一份 macOS 二进制；
 #   2. 安装到 ~/.codex/fork-desktop/codex（本脚本托管路径；命中缓存时
 #      是指向缓存文件的软链，否则是二进制副本）；
 #   3. 把 app 内嵌路径备份为 codex.bak，替换为指向托管路径的软链；
@@ -63,7 +64,7 @@
 #   scripts/replace-codex-desktop.sh --revert            # 从 codex.bak 还原官方二进制
 #   scripts/replace-codex-desktop.sh --from-file ./codex # 用本地二进制替换（离线 / 自测）
 #   scripts/replace-codex-desktop.sh --release <tag>     # 用指定 release，而不是 latest
-#   scripts/replace-codex-desktop.sh --no-cache          # 不使用/不写入二进制缓存
+#   scripts/replace-codex-desktop.sh --no-cache          # 不使用缓存，并清理已有缓存
 #   scripts/replace-codex-desktop.sh --resign            # 额外 ad-hoc 重签整个 bundle（默认不重签）
 #   scripts/replace-codex-desktop.sh --help
 #
@@ -131,7 +132,7 @@ replace-codex-desktop.sh — 用 fork release 二进制替换 macOS 桌面端内
   replace-codex-desktop.sh --revert     # 从 codex.bak 还原
   replace-codex-desktop.sh --from-file <path>   # 用本地二进制（离线）
   replace-codex-desktop.sh --release <tag>      # 指定 release，而非 latest
-  replace-codex-desktop.sh --no-cache           # 不使用/不写入二进制缓存
+  replace-codex-desktop.sh --no-cache           # 不使用缓存，并清理已有缓存
   replace-codex-desktop.sh --resign             # 额外 ad-hoc 重签（默认不重签）
 
 环境变量：CODEX_APP / CODEX_APP_BIN / CODEX_FORK_REPO / CODEX_FORK_DIR / CODEX_RELEASE_URL
@@ -347,6 +348,26 @@ install_managed() {
   step "Managed binary installed: $MANAGED_BIN"
 }
 
+# 只清理本脚本拥有的 macOS release 缓存；app 内的官方 codex.bak 不受影响。
+# 必须在安装和 post-install verify 都成功后调用，避免失败时丢掉可用旧版本。
+prune_release_cache() {
+  local cached
+  local keep="$MANAGED_BIN"
+  if [ "$NO_CACHE" != true ] && [ -n "$CACHE_BIN" ]; then
+    keep="$CACHE_BIN"
+  fi
+  for cached in "$FORK_DIR/releases/codex-macos-"*; do
+    if [ ! -f "$cached" ] && [ ! -L "$cached" ]; then
+      continue
+    fi
+    if [ "$cached" = "$keep" ]; then
+      continue
+    fi
+    rm -f "$cached"
+  done
+  step "Old release binaries removed; keeping only: $keep"
+}
+
 # ---------------------------------------------------------------------------
 # 清 quarantine（默认动作）；必要时 ad-hoc 重签（--resign，或 app 已是 ad-hoc）
 # ---------------------------------------------------------------------------
@@ -450,6 +471,7 @@ if [ -L "$TARGET" ]; then
       fetch_binary
       install_managed
       verify_target
+      prune_release_cache
       echo
       echo "============================================"
       echo "  Updated: $MANAGED_BIN"
@@ -491,6 +513,8 @@ else
        and point the script at the real path with:
          CODEX_APP_BIN=/path/to/codex $0"
 fi
+
+prune_release_cache
 
 echo
 echo "============================================"
