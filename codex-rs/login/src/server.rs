@@ -77,7 +77,7 @@ use tracing::error;
 use tracing::info;
 use tracing::warn;
 
-pub(super) const DEFAULT_ISSUER: &str = "";
+pub(super) const DEFAULT_ISSUER: &str = "https://auth.openai.com";
 const DEFAULT_PORT: u16 = 1455;
 // Keep in sync with the Codex CLI Hydra redirect URI allow-list.
 const FALLBACK_PORT: u16 = 1457;
@@ -1183,9 +1183,31 @@ pub(crate) async fn obtain_api_key(
 }
 #[cfg(test)]
 mod tests {
+    use super::DEFAULT_ISSUER;
+    use super::build_authorize_url;
     use super::html_escape;
     use super::is_missing_codex_entitlement_error;
     use super::render_login_error_page;
+    use crate::pkce::generate_pkce;
+
+    #[test]
+    fn default_issuer_builds_absolute_authorization_url() {
+        let auth_url = build_authorize_url(
+            DEFAULT_ISSUER,
+            "client-id",
+            "http://127.0.0.1:1455/auth/callback",
+            &generate_pkce(),
+            "state",
+            None,
+            None,
+        )
+        .expect("default issuer should produce a valid authorization URL");
+        let auth_url = url::Url::parse(&auth_url).expect("authorization URL should be absolute");
+
+        assert_eq!(auth_url.scheme(), "https");
+        assert_eq!(auth_url.host_str(), Some("auth.openai.com"));
+        assert_eq!(auth_url.path(), "/oauth/authorize");
+    }
 
     #[test]
     fn render_login_error_page_escapes_dynamic_fields() {
